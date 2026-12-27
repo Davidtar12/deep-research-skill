@@ -1,0 +1,20 @@
+"""Writes lists/eligible.pdf: a small invented list, so the PDF cases need no real document."""
+from pathlib import Path
+
+LINES = ["INSTITUCIONES ELEGIBLES (lista inventada)"] + [
+    f"{i}. {name}" for i, name in enumerate(['Centro de Investigación en Geografía del Norte, A.C. GeoNorte', 'Universidad Autónoma de Colinas - UACOL', 'Instituto de Estudios Costeros - IECO'], 1)]
+
+text = "BT /F1 11 Tf 50 780 Td 16 TL " + " ".join(f"({l}) Tj T*" for l in LINES) + " ET"
+stream = text.encode("cp1252")
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+out, offsets = b"%PDF-1.4\n", []
+for i, o in enumerate(objs, 1):
+    offsets.append(len(out))
+    out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+xref = len(out)
+out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % x for x in offsets)
+out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
+(Path(__file__).resolve().parent / "lists" / "eligible.pdf").write_bytes(out)
