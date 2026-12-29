@@ -11,7 +11,7 @@ description: >-
   Works in any agent tool with any model, cheap ones included, and keeps a notes file that
   another tool can resume from. Not for a single quick fact or for changing code.
 metadata:
-  version: "0.10.0"
+  version: "0.10.1"
   portability: [claude-code, codex, command-code, cline, kilo-code, antigravity, vscode]
 ---
 
@@ -400,6 +400,10 @@ and `absent` (a `not:"..."` name that really isn't in the list) are good; fix th
 - `can't open`: the claim can't rest on that source; find another or mark it `Unverified`.
 - `no quote`: add the exact words, or mark the claim `Unverified`.
 
+`wrong` and `Unverified` go in the status column: only there do they excuse a bad quote, and
+that line stops counting as a source. Run this script again after any change to the findings:
+`check_notes.py` fails when the quote check is older than the quotes.
+
 If a claim truly had no support in its source (not just different wording), it was invented:
 recheck every other claim that depends on it.
 
@@ -434,7 +438,7 @@ Write in the user's language, with its correct accents. Plain words; spell out a
 section with nothing to say gets one line saying why.
 
 **No number without a source.** Every amount, fee, percentage or count in the
-report must appear in the notes, in a finding or a written sum, in the same form. A
+report must appear in the notes, in a finding or a written sum (1,200, 1.200 and 1.2k count as the same). A
 number from memory ("rent is about 12k") is the easiest thing to invent and the hardest
 for a reader to catch: find it and add the finding, write "gap", or leave it out.
 `check_notes.py --report` lists every number it can't find in the notes.

@@ -63,21 +63,23 @@ Plan approved: 2026-12-21 (Test User)
 Escribir el informe.
 
 
-
-
-## Quote check 2026-12-21
+## Quote check 2026-12-28
 
 | Line | Result | Source | Quote |
 |---|---|---|---|
-| 31 | found | sources/s1.txt | la regla número 1 dice que el plazo cierra el día 1 de junio |
-| 32 | found | sources/s2.txt | la regla número 2 dice que el plazo cierra el día 2 de junio |
-| 33 | found | sources/s3.txt | la regla número 3 dice que el plazo cierra el día 3 de junio |
-| 34 | found | sources/s4.txt | la regla número 4 dice que el plazo cierra el día 4 de junio |
-| 35 | found | sources/s5.txt | la regla número 5 dice que el plazo cierra el día 5 de junio |
-| 36 | found | sources/s6.txt | la regla número 6 dice que el plazo cierra el día 6 de junio |
-| 37 | found | sources/s7.txt | la regla número 7 dice que el plazo cierra el día 7 de junio |
-| 38 | found | sources/s8.txt | la regla número 8 dice que el plazo cierra el día 8 de junio |
-| 39 | found | sources/s9.txt | la regla número 9 dice que el plazo cierra el día 9 de junio |
-| 40 | found | sources/s10.txt | la regla número 10 dice que el plazo cierra el día 10 de junio |
+| 21 | found | sources/s1.txt | la regla número 1 dice que el plazo cierra el día 1 de junio |
+| 22 | found | sources/s2.txt | la regla número 2 dice que el plazo cierra el día 2 de junio |
+| 23 | found | sources/s3.txt | la regla número 3 dice que el plazo cierra el día 3 de junio |
+| 39 | found | sources/s1.txt | la regla número 1 dice que el plazo cierra el día 1 de junio |
+| 40 | found | sources/s2.txt | la regla número 2 dice que el plazo cierra el día 2 de junio |
+| 41 | found | sources/s3.txt | la regla número 3 dice que el plazo cierra el día 3 de junio |
+| 42 | found | sources/s4.txt | la regla número 4 dice que el plazo cierra el día 4 de junio |
+| 43 | found | sources/s5.txt | la regla número 5 dice que el plazo cierra el día 5 de junio |
+| 44 | found | sources/s6.txt | la regla número 6 dice que el plazo cierra el día 6 de junio |
+| 45 | found | sources/s7.txt | la regla número 7 dice que el plazo cierra el día 7 de junio |
+| 46 | found | sources/s8.txt | la regla número 8 dice que el plazo cierra el día 8 de junio |
+| 47 | found | sources/s9.txt | la regla número 9 dice que el plazo cierra el día 9 de junio |
+| 48 | found | sources/s10.txt | la regla número 10 dice que el plazo cierra el día 10 de junio |
 
-Summary: 10 found
+Summary: 13 found
+Fingerprint: 9cce62eb8da4768b

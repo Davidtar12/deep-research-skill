@@ -72,8 +72,35 @@ def pdf_text(body):
         return ""
 
 
-def html_text(body):
-    t = body.decode("utf-8", errors="replace")
+def decode(body, ctype=""):
+    """Bytes to text. Many official pages in Spanish or Portuguese are still not UTF-8, and
+    reading them as UTF-8 breaks every accented word."""
+    for bom, enc in ((b"\xef\xbb\xbf", "utf-8-sig"), (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16")):
+        if body.startswith(bom):
+            return body.decode(enc, errors="replace")
+    m = (re.search(r"charset=[\"']?([\w.:-]+)", ctype or "", re.I)
+         or re.search(r"(?:charset|encoding)\s*=\s*[\"']?([\w.:-]+)", body[:4096].decode("ascii", "ignore"), re.I))
+    declared = m.group(1).lower() if m else ""
+    if not declared.startswith(("utf-16", "utf-32", "iso-2022", "hz")):
+        try:
+            return body.decode("utf-8")      # valid UTF-8 is UTF-8, whatever the label says
+        except UnicodeDecodeError:
+            pass
+    if declared in ("", "utf-8", "utf8"):
+        # UTF-8 with a few broken bytes stays UTF-8; mostly broken means Windows-1252
+        t = body.decode("utf-8", errors="replace")
+        good = sum(1 for c in t if ord(c) > 127 and c != "\ufffd")
+        return t if good > t.count("\ufffd") else body.decode("cp1252", errors="replace")
+    if declared in ("iso-8859-1", "latin-1", "latin1", "us-ascii", "ascii"):
+        declared = "cp1252"                  # what browsers do
+    try:
+        return body.decode(declared, errors="replace")
+    except LookupError:
+        return body.decode("cp1252", errors="replace")
+
+
+def html_text(body, ctype=""):
+    t = decode(body, ctype)
     t = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", t)
     t = re.sub(r"(?s)<[^>]+>", " ", t)
     return re.sub(r"\s+", " ", html.unescape(t)).strip()
@@ -83,16 +110,19 @@ def to_text(body, ctype):
     # trust the bytes, not the label: a page saved as .pdf, or a PDF served as text/html
     if body[:5] == b"%PDF-":
         return pdf_text(body)
+    if body[:4] == b"PK\x03\x04":             # xlsx, docx, zip: no text to search
+        return ""
     head = body.lstrip()[:100].lower()
     if any(k in ctype for k in ("html", "xml")) or head.startswith((b"<!doc", b"<html", b"<?xml", b"<head")):
-        return html_text(body)
+        return html_text(body, ctype)
     if any(k in ctype for k in ("text", "json")):
-        return body.decode("utf-8", errors="replace")
+        return decode(body, ctype)
     return ""
 
 
 def norm(s):
-    """Lowercase, no accents, single spaces: for matching quotes and --find."""
+    """Lowercase, no accents, single spaces, plain quote marks: for matching quotes and --find."""
+    s = re.sub("[\u201c\u201d\u201e\u00ab\u00bb]", '"', re.sub("[\u2018\u2019]", "'", s))
     s = unicodedata.normalize("NFKD", s.replace("\u00ad", ""))
     s = "".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", s).strip().lower()
@@ -101,7 +131,7 @@ def norm(s):
 def links(body, base, pattern=None):
     out, seen = [], set()
     for m in re.finditer(r'(?is)<a\b[^>]*href=["\']([^"\'#]+)["\'][^>]*>(.*?)</a>',
-                         body.decode("utf-8", errors="replace")):
+                         decode(body)):
         href = urljoin(base, html.unescape(m.group(1)).strip())
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", m.group(2)))).strip()
         if href in seen or href.startswith(("javascript:", "mailto:")):
@@ -114,7 +144,7 @@ def links(body, base, pattern=None):
 
 
 def data_hints(body, base):
-    s = body[:400000].decode("utf-8", errors="replace")
+    s = decode(body)[:400000]
     hints = []
     for m in re.finditer(r'(?is)<link\b[^>]*type=["\']application/(rss|atom)\+xml["\'][^>]*>', s):
         h = re.search(r'href=["\']([^"\']+)', m.group(0))

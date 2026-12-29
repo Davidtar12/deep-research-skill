@@ -4,7 +4,8 @@ Usage:
   python -I report_html.py REPORT.md [--out REPORT.html] [--lang en] [--open]
 Writes REPORT.html next to the .md (one self-contained file: double-click to read).
 Uses the `markdown` package if installed (tables, lists, links); otherwise a simple
-built-in converter. Status words get colors: Verified live / confirmed / found (green),
+built-in converter. HTML found in the report is shown as text and only web, mail and
+relative links stay clickable, so a quote copied from a bad page can't run code. Status words get colors: Verified live / confirmed / found (green),
 Read / partial (blue), Unverified / can't open (grey), NOT FOUND / wrong / descartado (red).
 """
 import argparse
@@ -48,10 +49,24 @@ TAGS = [
 ]
 
 
+def safe_links(body):
+    """Drop every link or image address that isn't http(s), mailto or relative."""
+    def fix(m):
+        url = re.sub(r"[\x00-\x20\x7f-\x9f]", "", html.unescape(m.group(2)))   # browsers ignore these too
+        scheme = re.match(r"([^/?#]*?):", url)
+        ok = not scheme or scheme.group(1).lower() in ("http", "https", "mailto")
+        return m.group(0) if ok else f'{m.group(1)}="#"'
+    return re.sub(r'\b(href|src)="([^"]*)"', fix, body)
+
+
 def convert(md_text):
     try:
         import markdown
-        return markdown.markdown(md_text, extensions=["tables", "fenced_code", "sane_lists"])
+        md = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists"])
+        # quotes come from web pages: show their HTML as text, never run it
+        md.preprocessors.deregister("html_block")
+        md.inlinePatterns.deregister("html")
+        return safe_links(md.convert(md_text))
     except ImportError:
         out = []
         for block in re.split(r"\n\s*\n", md_text):
@@ -99,6 +114,9 @@ def main():
     stamp = datetime.datetime.fromtimestamp(os.path.getmtime(a.report)).strftime("%Y-%m-%d %H:%M")
     page = (f'<!DOCTYPE html><html lang="{html.escape(a.lang)}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            # second lock: the page needs no script, so the browser is told to run none
+            f'<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; object-src \'none\'; '
+            f'frame-src \'none\'; base-uri \'none\'; form-action \'none\'">'
             f"<title>{html.escape(title)}</title><style>{CSS}</style></head><body><main>"
             f"<h1>{html.escape(title)}</h1><div class=\"meta\">{html.escape(os.path.basename(a.report))}"
             f" · {stamp}</div>{body}</main></body></html>")

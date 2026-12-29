@@ -11,6 +11,8 @@ Five claims about who is on a list, modelled on mistakes an agent made in a real
 ```
 $ python -I scripts/verify_quotes.py tests/fixtures/lists/wrong.md
 
+## Quote check 2026-12-28
+
 | Line | Result | Source | Quote |
 |---|---|---|---|
 | 2 | found | eligible.pdf | Centro de Investigación en Geografía del Norte, A.C. GeoNorte |
@@ -39,6 +41,8 @@ pip install -r ~/.claude/skills/deep-research/requirements.txt
 
 That path is for Claude Code. For another agent, clone into the folder where it looks for skills. If your system has no `python` command, use `python3`.
 
+The agent runs the scripts with `python -I`, which ignores packages installed with `pip install --user`. If PDFs show up as `can't open`, install into a virtual environment and run the agent from there.
+
 Then ask for research the way you normally would:
 
 > Research whether we should move from Postgres to ClickHouse for event analytics.
@@ -66,13 +70,14 @@ They also work without an agent.
 | `verify_quotes.py` | Reopens each source and looks for the quote |
 | `check_notes.py` | Fails if the research is thinner than its effort level, or the report has a figure that is not in the notes |
 | `fetch.py` | Opens a page, PDF or local file and searches inside it |
-| `report_html.py` | Turns the Markdown report into one HTML file |
+| `report_html.py` | Turns the Markdown report into one HTML file. HTML copied from a source is shown as text, never run |
 
 ## Limits
 
 - A matching quote proves the source says it, not that the source is right or that the conclusion follows.
-- Pages behind a login or a JavaScript check can't be reopened. They are marked `can't open`.
-- The figure check skips years and whole numbers under 100.
+- It reopens web pages, PDFs, text, data and code files, and `owner/repo@<sha>:path` in public GitHub repos. Not Excel or Word files.
+- Pages behind a login or a JavaScript check can't be reopened. They show as `can't open`, or as `NOT FOUND` when the site answers with a normal-looking page.
+- The figure check looks at amounts of money, percentages, decimals and numbers of three or more digits. It skips other whole numbers under 100 and anything that looks like a year (1900 to 2099 with no currency). It only checks that the figure is somewhere in the notes, not that it is used for the right thing.
 - The tests cover the scripts, not how well each model follows the instructions.
 
 ## Tests
@@ -81,7 +86,7 @@ They also work without an agent.
 python tests/run_tests.py
 ```
 
-26 cases, no network needed. Many are bad notes that must fail. The test files are in Spanish on purpose, to cover accents.
+50 cases, no network needed. Many are bad notes or false quotes that must fail. The test files are in Spanish on purpose, to cover accents.
 
 ## Credits
 

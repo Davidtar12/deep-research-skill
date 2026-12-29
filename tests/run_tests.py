@@ -114,6 +114,92 @@ def main():
         case("template words left in Findings count for nothing", *notes("tmpl", *tmpl),
              1, r"^FAIL\s+primary")
 
+        # the quote check must be about the notes as they are now, and only the status can excuse a bad quote
+        def checked(name, *changes):
+            """The variant with a fresh quote check, written next to a link to the real sources."""
+            p = variant(tmp, name, *changes)
+            p.write_text(p.read_text(encoding="utf-8").replace("sources/", f"{FIX.as_posix()}/sources/"), encoding="utf-8")
+            run("verify_quotes.py", p, "--write")
+            return run("check_notes.py", p)
+        fake = "\"esta frase no la dice ninguna fuente de la carpeta\""
+        real1 = "\"la regla número 1 dice que el plazo cierra el día 1 de junio\""
+        extra = "- Regla 1 | sources/s1.txt | "
+        case("the untouched notes pass with a fresh check", *checked("fresh"), 0, r"^PASS\s+quotes")
+        case("a finding edited after the quote check fails", *notes("stale", (real1, fake)),
+             1, r"^FAIL\s+quotes.*changed after")
+        case("'rechazada' inside the claim doesn't excuse a false quote",
+             *checked("rejected", (extra + real1, "- La apelación fue rechazada | sources/s1.txt | " + fake)),
+             1, r"^FAIL\s+quotes.*NOT FOUND")
+        row = next(l for l in NOTES.splitlines() if l.startswith(extra))
+        case("a finding marked wrong is excused but counts for nothing",
+             *checked("wrong", (row, row.replace(real1, fake).rsplit("|", 1)[0] + "| wrong")),
+             1, r"^PASS\s+quotes", r"^FAIL\s+sources\s+9 of 10")
+        case("a finding split over two lines still counts",
+             *checked("split", (row, row.replace("dice que", "dice que\n "))), 0, r"^PASS\s+sources\s+10 of 10")
+
+        # figures in the report that the notes don't have
+        def report(name, words):
+            p = Path(tmp) / f"{name}.md"
+            text = (FIX / "report.md").read_text(encoding="utf-8")
+            p.write_text(words + "\n" + text if name.startswith("title") else
+                         text.replace("## Comparison", words + "\n\n## Comparison", 1), encoding="utf-8")
+            return run("check_notes.py", FIX / "notes.md", "--report", p)
+        for i, bad in enumerate(["cuesta 200 USD", "cuesta $1950", "cuesta 12K", "cuesta $85M", "cuesta 50 millones", "sube 37 %"]):
+            case(f"a made-up figure fails: {bad}", *report(f"n{i}", bad), 1, r"^FAIL\s+numbers\s+1 ")
+        case("a made-up figure in the title fails", *report("title", "# Pagar 876,543 hoy"), 1, r"^FAIL\s+numbers.*876,543")
+        case("the same figure written another way passes", *report("same", "cuesta 1.200 USD, o 1.2k, en 2027"), 0, r"^PASS\s+numbers")
+
+        # verify_quotes.py on lines that used to slip through
+        src = Path(tmp) / "q"
+        src.mkdir()
+        (src / "ley.txt").write_text('El artículo define "ingreso bruto" como la base gravable anual.', encoding="utf-8")
+        (src / "data.json").write_text('{"price": 999}', encoding="utf-8")
+        latin = "<!DOCTYPE html><meta charset=\"iso-8859-1\"><p>La resolución oficial aprobó la financiación pública.</p>"
+        (src / "latin1.html").write_bytes(latin.encode("cp1252"))
+        (src / "latin1.txt").write_bytes("La resolución oficial aprobó la financiación pública.".encode("cp1252"))
+
+        def quotes(name, want, *lines, code=None, head="## Findings"):
+            p = src / "n.md"
+            p.write_text(head + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
+            c, out = run("verify_quotes.py", p)
+            case(name, c, out, (0 if set(want) <= {"found", "absent"} else 1) if code is None else code, results_are=want)
+        quotes("a quote inside a quote is read whole", ["found", "NOT FOUND"],
+               '- Bien | ley.txt | "El artículo define "ingreso bruto" como la base gravable anual." | 2026 | primary | Read',
+               '- Mal | ley.txt | "El artículo define "ingreso neto" como la base gravable anual." | 2026 | primary | Read')
+        quotes("two quotes in one column are two quotes", ["found", "NOT FOUND"],
+               '- X | ley.txt | "El artículo define" and "la base mensual" | 2026 | primary | Read')
+        quotes("a stray inch mark in the claim doesn't break the quote", ["found"],
+               '- Un tubo de 5" | ley.txt | "la base gravable anual" | 2026 | primary | Read')
+        quotes("data files are opened too", ["NOT FOUND"],
+               '- Gratis | data.json | "el servicio es gratuito para siempre" | 2026 | primary | Read')
+        quotes("the source column wins over a file named in the claim", ["can't open"],
+               '- Según ley.txt falla | no_existe.txt | "la base gravable anual" | 2026 | primary | Read')
+        quotes("a quote split over two lines is read whole", ["found", "NOT FOUND"],
+               '- A | ley.txt | "como la base', '  gravable anual" | 2026 | primary | Read',
+               '- B | ley.txt | "como la base', 'gravable mensual" | 2026 | primary | Read')
+        quotes("a split false quote is caught in a report too", ["NOT FOUND"],
+               'La ley (ley.txt) dice "como la base', 'gravable mensual" y punto.', head="## Summary")
+        quotes("pages that are not UTF-8 keep their accents", ["found", "found"],
+               '- A | latin1.html | "La resolución oficial aprobó la financiación pública" | 2026 | primary | Read',
+               '- B | latin1.txt | "La resolución oficial aprobó la financiación pública" | 2026 | primary | Read')
+        quotes("'On list' in bold or without 'la' is still checked", ["MISMATCH", "MISMATCH"],
+               '- **On list:** Otra Falsa | ley.txt | "la base gravable anual"',
+               '- En lista: Otra Falsa | ley.txt | "la base gravable anual"')
+
+        # report_html.py: a quote copied from a bad page must not run
+        bad = Path(tmp) / "bad.md"
+        bad.write_text("# Informe\n- Cita: \"<img src=x onerror=alert(1)>\" y <script>alert(2)</script>\n"
+                       "- [uno](javascript:alert(3)) [dos](JaVa&#x09;Script:alert(4)) [tres](data:text/html,x)\n"
+                       "- [bien](https://example.com/a) https://example.org/b `<b>x</b>`\n\n"
+                       "<div onclick=\"alert(5)\">bloque</div>\n", encoding="utf-8")
+        code, out = run("report_html.py", bad)
+        got = bad.with_suffix(".html").read_text(encoding="utf-8").split("<main>")[1]
+        live = re.findall(r"<(?:script|img|div on|iframe)[^>]*>", got) + re.findall(r'(?i)(?:href|src)="\s*(?:java|data)[^"]*"', got)
+        cases.append(("HTML and script links from a source are shown as text", code == 0 and not live
+                      and "&lt;script&gt;alert(2)" in got, f"exit {code}, live: {live}"))
+        cases.append(("normal links still work", not importlib.util.find_spec("markdown")
+                      or ('href="https://example.com/a"' in got and 'href="https://example.org/b"' in got), got[:600]))
+
     # verify_quotes.py: the accuracy gate (never --write here: it would change the fixtures)
     case("quotes that are in their sources pass", *run("verify_quotes.py", FIX / "notes.md"),
          0, r"Summary: 13 found")

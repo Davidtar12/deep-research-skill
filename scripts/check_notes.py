@@ -28,8 +28,16 @@ say so in the report's confidence line. Plan-review, list-claims, decisive, budg
 provenance and the Depth line can't be explained away.
 """
 import argparse
+import importlib.util
+import os
 import re
 import sys
+from decimal import Decimal, InvalidOperation
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("verify_quotes", os.path.join(HERE, "verify_quotes.py"))
+vq = importlib.util.module_from_spec(spec)      # one reading of sources and quotes for both gates
+spec.loader.exec_module(vq)
 
 FLOORS = {
     "quick": {"rounds": 1, "sources": 3, "primary": 1, "first-hand": 0},
@@ -38,34 +46,74 @@ FLOORS = {
 }
 EFFORT_WORDS = {"quick": "quick", "rapido": "quick", "rápido": "quick", "standard": "standard",
                 "estandar": "standard", "estándar": "standard", "deep": "deep", "profundo": "deep"}
-URL = re.compile(r"https?://[^\s|)\]>\"'`]+")
-FILE = re.compile(r"[\w:./\\-]+\.(?:pdf|html?|txt|md|csv|json|xlsx?|py|js|ts)\b", re.I)
-QUOTE = re.compile(r'"([^"]{8,})"|\u201c([^\u201d]{8,})\u201d')
 PRIMARY = re.compile(r"\b(primary|primaria|primario|official|oficial)\b", re.I)
 FIRST = re.compile(r"(first-hand|firsthand|primera mano)\s*\(([^)]{4,})\)", re.I)   # first-hand (<who>)
 GUIDE = re.compile(r"gu[ií]a|guide|how to|c[oó]mo (aplicar|postular)|paso a paso|tutorial", re.I)
 BUDGET = re.compile(r"^\s*[-*]\s*\**(cost vs\.? budget|costo (total )?(vs\.?|contra) presupuesto)\**\s*:", re.I)
 NOBUDGET = re.compile(r"no budget|sin presupuesto", re.I)
 LISTWORD = re.compile(r"\b(lista|list|listado|anexo|annex|padr[oó]n|registry|registro)\b", re.I)
-LISTLINE = re.compile(r"^\s*[-*]\s*(on list|en la lista|not on list|no est[aá] en la lista|fuera de la lista)\s*:", re.I)
-GOOD = ("found", "absent")
 
 
-def numbers(s):
-    """Numbers worth sourcing: 3+ digits, decimals, thousands, k or %; not bare years."""
-    out = set()
-    for m in re.finditer(r"\d[\d.,]*\d(?:\s?k\b|%)?|\d(?:\s?k\b|%)", s):
-        t = m.group(0).replace(" ", "").rstrip(".,")
-        if re.fullmatch(r"(19|20)\d\d", t):
-            continue
-        if len(re.sub(r"\D", "", t)) < 3 and not re.search(r"[k%.,]", t):
-            continue
-        out.add(t)
+CODES = "USD|EUR|COP|MXN|GBP|CAD|BRL|ARS|CLP|PEN|CHF|JPY|CNY|INR|AUD"
+NUMBER = re.compile(
+    rf"(?P<cur>(?:[$€£¥]|\b(?:{CODES}))\s?)?(?P<num>\d(?:[\d.,]*\d)?)"
+    r"(?:\s?(?P<pct>%|percent\b|per cent\b|por ciento\b)"
+    r"|\s?(?P<word>thousand|million|billion|mil millones|mil|mill[oó]n|millones)\b"
+    r"|\s?(?P<suf>[kK]|[MB](?!&)|bn)\b)?"
+    rf"(?P<cur2>\s?(?:[€£]|(?:{CODES})\b))?", re.I)
+SCALE = {"k": 10**3, "thousand": 10**3, "mil": 10**3, "m": 10**6, "million": 10**6, "millon": 10**6, "millón": 10**6,
+         "millones": 10**6, "b": 10**9, "bn": 10**9, "billion": 10**9, "mil millones": 10**9}
+
+
+def value(num):
+    """'1,200', '1.200' and '1200' are the same number; '12,5' is 12.5. Versions and dates stay as text."""
+    if re.fullmatch(r"[1-9]\d{0,2}(,\d{3})+(\.\d+)?", num):
+        num = num.replace(",", "")
+    elif re.fullmatch(r"[1-9]\d{0,2}(\.\d{3})+(,\d+)?", num):
+        num = num.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d+,\d+", num):
+        num = num.replace(",", ".")
+    try:
+        return Decimal(num)
+    except InvalidOperation:
+        return num
+
+
+def numbers(s, every=False):
+    """{(value, is a percentage): as written}. By default only the numbers worth sourcing: 3+
+    digits, decimals, percentages, amounts of money and k / M / million; not bare years."""
+    out = {}
+    s = vq.FILE.sub(" ", vq.REPO.sub(" ", vq.URL.sub(" ", s)))      # digits in an address are not figures
+    for m in NUMBER.finditer(s):
+        num, suf = m["num"], m["suf"]
+        before = s[m.start() - 1:m.start()]
+        if suf and (suf in "mb" or before.isalpha()):               # 50 m is metres; B2B is not a figure
+            suf = None
+        scale = SCALE[(m["word"] or suf or "").lower()] if (m["word"] or suf) else 1
+        money = bool(m["cur"] or m["cur2"])
+        v = value(num)
+        worth = money or m["pct"] or scale > 1 or not num.isdigit() or len(num) >= 3
+        if not money and not m["pct"] and scale == 1 and re.fullmatch(r"(19|20)\d\d", num):
+            worth = False                                           # a year
+        if every or worth:
+            out.setdefault((v * scale if isinstance(v, Decimal) else v, bool(m["pct"])), m.group(0).strip())
     return out
+
+
 MARKED = re.compile(r"\b(wrong|errad[oa]|dropped|descartad[oa]|unverified|no verificad[oa]|rejected|rechazad[oa])\b", re.I)
 TEMPLATE = re.compile(r"primary / secondary|Verified live / Read", re.I)
 GAP = re.compile(r"\b(gap|hueco|por verificar|unknown|sin dato|desconocido)\b", re.I)
-ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+\S")
+ITEM = vq.ITEM
+
+
+def marked(line):
+    """The agent gave this finding up: its status says so, or the line starts with 'wrong:'. The
+    same word inside the claim ("the appeal was rejected") is just part of the claim."""
+    bare = vq.without_quotes(line)
+    lead = re.match(r"^\s*[-*+]\s*\W*([\w ]+?)\W*:", bare)
+    if TEMPLATE.search(line):
+        return False
+    return bool(MARKED.search(" ".join(bare.split("|")[2:])) or (lead and MARKED.fullmatch(lead[1])))
 
 
 def sections(text):
@@ -98,11 +146,19 @@ def cells(row):
 
 
 def source_of(line):
-    m = URL.search(line) or FILE.search(line)
-    if not m:
-        return None
-    s = m.group(0).rstrip(".,;")
+    s = vq.find_source(line)
+    if not s or vq.REPO.fullmatch(s):
+        return s and s.lower()
     return s.split("#")[0].rstrip("/").lower() if s.startswith("http") else s.replace("\\", "/").split("/")[-1].lower()
+
+
+def has_quote(line):
+    return any(len(q) >= 8 for _, _, q, _ in vq.quotes_in(line)[0])
+
+
+def whole(lines):
+    """Lines with each split finding back in one piece."""
+    return [text for _, text in vq.join(lines, whole_items=True)]
 
 
 def main():
@@ -140,8 +196,8 @@ def main():
     extra_mode = re.search(r"\bEXTRA\b", header)
 
     # findings: every line with a source and a quote, in Findings / Verification sections
-    found_lines = [l for s in pick(secs, r"^(findings|hallazgos|verification|verificaci)") for l in s[1]]
-    quoted = [l for l in found_lines if source_of(l) and QUOTE.search(l)]
+    found_lines = [l for s in pick(secs, r"^(findings|hallazgos|verification|verificaci)") for l in whole(s[1])]
+    quoted = [l for l in found_lines if source_of(l) and has_quote(l) and not marked(l)]
     sources, primary, first, guides = set(), set(), set(), []
     for l in quoted:
         src = source_of(l)
@@ -161,7 +217,7 @@ def main():
           "show the plan to the user and wait (Step 1), then write the line", explainable=False)
 
     # bulk list claims can't be checked: one On list / Not on list line per name
-    bulk = [l for l in found_lines if ITEM.match(l) and not LISTLINE.match(l)
+    bulk = [l for l in found_lines if ITEM.match(l) and not vq.ON_LIST.match(l) and not vq.OFF_LIST.match(l)
             and LISTWORD.search(l.split("|")[0]) and l.split("|")[0].count(",") >= 3]
     check("list-claims", not bulk,
           f"{len(bulk)} finding lines claim several names at once on a list" + (f": {bulk[0].strip()[:70]}" if bulk else ""),
@@ -203,19 +259,19 @@ def main():
               f"{n_crit} decision criteria or key questions (need 4-8)",
               "add the '## Decision criteria' table (or '## Key questions' if this is not a choice)")
         if not repo:
-            how = [l for s in pick(secs, r"how it works|c[oó]mo funciona") for l in s[1] if ITEM.match(l) and source_of(l)]
+            how = [l for s in pick(secs, r"how it works|c[oó]mo funciona") for l in whole(s[1]) if ITEM.match(l) and source_of(l)]
             check("how", len(how) >= 3,
                   f"{len(how)} sourced lines under 'How it works' (need 3+)",
                   "do the map round: how the whole thing works end to end, each line with its source")
         if decision:
-            opts = [l for s in pick(secs, r"^(options|opciones)") for l in s[1] if ITEM.match(l)]
+            opts = [l for s in pick(secs, r"^(options|opciones)") for l in whole(s[1]) if ITEM.match(l)]
             bad_rej = [l for l in opts if re.search(r"rejected|rechazad|descartad", l, re.I) and not source_of(l)]
             check("options", len(opts) >= 2 and not bad_rej,
                   f"{len(opts)} options" + (f"; rejected without a source: {bad_rej[0].strip()[:60]}" if bad_rej else ""),
                   "list 2+ options; every rejected one needs the source that rules it out")
             # the facts the choice rests on, each with its own quote (or admitted as a gap)
-            dec = [l for s in pick(secs, r"^(decisive facts|hechos decisivos)") for l in s[1] if ITEM.match(l)]
-            unsourced = [l for l in dec if not (source_of(l) and QUOTE.search(l)) and not GAP.search(l)]
+            dec = [l for s in pick(secs, r"^(decisive facts|hechos decisivos)") for l in whole(s[1]) if ITEM.match(l)]
+            unsourced = [l for l in dec if not (source_of(l) and has_quote(l)) and not GAP.search(l)]
             check("decisive", len(dec) >= 3 and not unsourced,
                   f"{len(dec)} decisive facts" + (f"; without a quote: {unsourced[0].strip()[:60]}" if unsourced else ""),
                   "add '## Decisive facts': for the top option and each rejected one, the facts the choice rests on "
@@ -234,16 +290,21 @@ def main():
         last = qc[-1][1]
         sm = [l for l in last if l.startswith("Summary:")]
         qsum = sm[-1][8:].strip() if sm else "?"
-        bad = []
+        stamp = [l.split(":", 1)[1].strip() for l in last if l.startswith("Fingerprint:")]
+        fresh = bool(stamp) and stamp[-1] == vq.fingerprint(a.notes)
+        lines = {}
+        for _, src, quotes, _, _, line in vq.items(a.notes):
+            for q in quotes or [("", False)]:
+                lines.setdefault((src, vq.shown(*q)), []).append(line)
+        bad = [] if fresh else ["the findings changed after it, or it was made by an older version"]
         for row in table_rows(last):
             c = cells(row)
-            if len(c) >= 4 and c[1] not in GOOD:
-                q = c[3].rstrip(".").strip()[:50]
-                line = next((l for l in text.splitlines() if q and q in l and not l.startswith("|")), "")
-                if not (line and MARKED.search(line) and not TEMPLATE.search(line)):
+            if len(c) >= 4 and c[1] not in vq.GOOD:
+                same = lines.get((c[2], c[3]), [])
+                if not same or not all(marked(l) for l in same):
                     bad.append(f"{c[1]}: {c[3][:50]}")
         check("quotes", not bad, f"last quote check: {qsum}" + (f"; to fix: {bad[0]}" if bad else ""),
-              "fix each one (exact words, another source, or mark the line 'wrong' / 'unverified'), then run verify_quotes.py --write again",
+              "fix each one (exact words, another source, or 'wrong' / 'unverified' as the status), then run verify_quotes.py --write again",
               explainable=False)
 
     # report
@@ -276,8 +337,12 @@ def main():
                   "first line says who made it and how it was checked (EXTRA)",
                   "start the report with: 'Made by <model> (EXTRA mode). Quotes checked: ...'", explainable=False)
         body = "\n".join(l for i, l in enumerate(rep.splitlines())
-                          if i > 0 and not re.match(r"(depth|profundidad):", l, re.I))
-        missing = sorted(n for n in numbers(body) if n not in text)
+                         if not (i == 0 and re.match(r"\W*(made by|hecho por)\b", l, re.I))
+                         and not re.match(r"(depth|profundidad):", l, re.I))
+        # the check's own table doesn't count: its line numbers would back any small figure
+        known = numbers("\n".join(head + [l for s in secs if not re.match(r"quote check", s[0], re.I)
+                                          for l in s[:1] + s[1]]), every=True)
+        missing = [w for n, w in numbers(body).items() if n not in known]
         check("numbers", not missing,
               f"{len(missing)} numbers in the report that appear nowhere in the notes" + (f": {', '.join(missing[:6])}" if missing else ""),
               "every number needs a finding with its source: add the finding (written as the source writes it) or remove the number",
